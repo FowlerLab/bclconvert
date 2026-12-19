@@ -19,7 +19,7 @@ printf '%s\n' 'C0123456789' > ~/.config/fowlerlab/slack_channel
 
 ## Preview First, Then Post
 
-`notify-slack` defaults to **dry-run preview** and never posts unless `--send` is passed:
+`notify-slack` defaults to **dry-run preview** and never posts unless `--send` is passed. Completion announcements include an `@channel` (`<!channel>`) mention by default; pass `--no-channel-mention` to suppress it (e.g. for retrospective backfills or tests).
 
 ```bash
 # Dry-run preview (pull provenance.json, qc/summary.json, and qc/demux_qc_summary.pdf locally first)

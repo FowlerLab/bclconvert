@@ -450,9 +450,15 @@ def test_end_to_end_cli_run_verify_catalog_and_slack_preview(tmp_path: Path, mon
     assert r_sl.exit_code == 0, r_sl.output
     sl_data = json.loads(r_sl.output)
     assert sl_data["dry_run"] is True
+    assert sl_data["message"].startswith("<!channel> ")
     assert "261217_VH00123_45_AACDEFGM5" in sl_data["message"]
     assert "seqtoscore import-sheet" in sl_data["message"]
     assert any(a.endswith("demux_qc_summary.pdf") for a in sl_data["attachments"])
+
+    # Verify --no-channel-mention omits <!channel>
+    r_sl_quiet = runner.invoke(main, ["notify-slack", str(demux_dir), "--no-channel-mention"])
+    assert r_sl_quiet.exit_code == 0, r_sl_quiet.output
+    assert "<!channel>" not in json.loads(r_sl_quiet.output)["message"]
 
     # Clean up read-only permissions so pytest tmp_path teardown succeeds cleanly
     for p in demux_dir.rglob("*"):

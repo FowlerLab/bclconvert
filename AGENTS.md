@@ -112,7 +112,7 @@ uv run bclconvert cleanup-source /net/fowler/vol1/shared/raw_data/illumina/26121
 7. **Submit, verify & rebuild primary record:** Run `bash <sge_dir>/submit.sh`, monitor with `qstat`, verify `bclconvert verify <demux_dir> --strict` exits 0, and confirm `raw_data/illumina/runs.tsv` and `runs.html` updated cleanly.
 8. **Post-Run Slack Summary to `#ngs_sequencing`:**
    - Pull the small `demux/{provenance.json,qc/summary.json,qc/demux_qc_summary.pdf}` locally (since cluster compute nodes lack outbound HTTPS).
-   - Run `bclconvert notify-slack <local_stage> --cluster-path /net/fowler/vol1/shared/raw_data/illumina/<run>/demux` in default **dry-run preview** mode.
+   - Run `bclconvert notify-slack <local_stage> --cluster-path /net/fowler/vol1/shared/raw_data/illumina/<run>/demux` in default **dry-run preview** mode (messages include `@channel` / `<!channel>` by default; pass `--no-channel-mention` to suppress).
    - Show the exact drafted message and QC PDF attachment; post with `--send` **only after explicit user confirmation**.
    - Share the ready-to-use `seqtoscore` handoff path so lab members can immediately start variant scoring.
 9. **Post-Demux Instrument Drop Cleanup Gate:** If the run was staged via `bclconvert ingest`, run `bclconvert cleanup-source <run_dir>` (dry-run preview — verifies both `ingest_manifest.json` `verified: true` and `verify --strict` on `<run_dir>/demux`). Show the user the verified source path, GB to reclaim, and SHA-256 tree digest, and **wait for explicit user confirmation** before running `--confirm-delete` (or handing the user the exact `rm -rf` command if owned by an instrument service account).

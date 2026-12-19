@@ -221,6 +221,7 @@ def build_demux_slack_message(
     *,
     cluster_demux_path: str | None = None,
     catalog_path: str | None = None,
+    mention_channel: bool = True,
 ) -> tuple[str, dict[str, Any]]:
     """Build a crisp Slack mrkdwn announcement from <demux_dir>/qc/summary.json & provenance.json."""
     d = Path(demux_dir).resolve()
@@ -254,8 +255,9 @@ def build_demux_slack_message(
     hop_bit = f" · Hopping: *{summary['index_hopping_pct']:.2f}%*" if summary.get("index_hopping_pct") is not None else ""
 
     eff_path = cluster_demux_path or run_meta.get("demux_dir") or str(d)
+    mention_prefix = "<!channel> " if mention_channel else ""
     lines = [
-        f":microscope: *Illumina Demux Complete — `{run_id}`*",
+        f"{mention_prefix}:microscope: *Illumina Demux Complete — `{run_id}`*",
         f"Instrument: {inst} {kit} ({rstruct}) · Operator: `{operator}` · `bcl-convert {bcl_ver}`",
         (
             f"PF Reads: *{summary['total_pf_reads']/1e6:.1f}M* · "
@@ -301,12 +303,16 @@ def post_demux_slack(
     catalog_path: str | None = None,
     include_qc_pdf: bool = True,
     extra_attachments: list[Path] | None = None,
+    mention_channel: bool = True,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Preview (dry_run=True) or post demux summary + native QC PDF to #ngs_sequencing."""
     d = Path(demux_dir).resolve()
     message, summary = build_demux_slack_message(
-        d, cluster_demux_path=cluster_demux_path, catalog_path=catalog_path
+        d,
+        cluster_demux_path=cluster_demux_path,
+        catalog_path=catalog_path,
+        mention_channel=mention_channel,
     )
 
     attachments: list[Path] = []

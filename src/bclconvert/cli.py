@@ -455,6 +455,7 @@ def cmd_catalog(illumina_root: Path, output_dir: Path | None) -> None:
 @click.option("--catalog-path", type=str, default="/net/fowler/vol1/shared/raw_data/illumina/runs.html", show_default=True)
 @click.option("--no-qc-pdf", is_flag=True, help="Do not attach qc/demux_qc_summary.pdf.")
 @click.option("--attach", "extra_attachments", multiple=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--no-channel-mention", is_flag=True, help="Do not prefix the message with @channel (<!channel>).")
 @click.option("--send", is_flag=True, help="Actually post to Slack (default is dry-run preview).")
 def cmd_notify_slack(
     demux_dir: Path,
@@ -464,6 +465,7 @@ def cmd_notify_slack(
     catalog_path: str | None,
     no_qc_pdf: bool,
     extra_attachments: tuple[Path, ...],
+    no_channel_mention: bool,
     send: bool,
 ) -> None:
     """Preview (dry-run) or post demux summary + native QC PDF to #ngs_sequencing."""
@@ -482,6 +484,7 @@ def cmd_notify_slack(
         catalog_path=catalog_path,
         include_qc_pdf=not no_qc_pdf,
         extra_attachments=list(extra_attachments),
+        mention_channel=not no_channel_mention,
         dry_run=not send,
     )
     click.echo(json.dumps(res, indent=2))
