@@ -27,6 +27,7 @@ if ! command -v module >/dev/null 2>&1; then
     fi
   done
 fi
+module load modules modules-init modules-gs/prod 2>/dev/null || true
 module load {module_name}
 set -u"""
 
@@ -142,13 +143,9 @@ export MPLCONFIGDIR="${{TMPDIR:-/tmp}}/mpl_cache"
     submit_script.write_text(
         f"""#!/usr/bin/env bash
 set -euo pipefail
+export SGE_ROOT="${{SGE_ROOT:-/opt/sge}}"
+export SGE_CELL="${{SGE_CELL:-default}}"
 export PATH="/opt/sge/bin/lx-amd64:$PATH"
-if ! command -v qsub >/dev/null 2>&1 && [ -f /opt/sge/default/common/settings.sh ]; then
-  set +u
-  # shellcheck disable=SC1091
-  source /opt/sge/default/common/settings.sh
-  set -u
-fi
 mkdir -p "{log_dir}"
 JID=$(qsub -terse "{demux_script}")
 echo "Submitted bcl-convert demux job: $JID"
@@ -226,13 +223,9 @@ mkdir -p "{log_dir}"
     submit_script.write_text(
         f"""#!/usr/bin/env bash
 set -euo pipefail
+export SGE_ROOT="${{SGE_ROOT:-/opt/sge}}"
+export SGE_CELL="${{SGE_CELL:-default}}"
 export PATH="/opt/sge/bin/lx-amd64:$PATH"
-if ! command -v qsub >/dev/null 2>&1 && [ -f /opt/sge/default/common/settings.sh ]; then
-  set +u
-  # shellcheck disable=SC1091
-  source /opt/sge/default/common/settings.sh
-  set -u
-fi
 mkdir -p "{log_dir}"
 JID=$(qsub -terse "{ingest_script}")
 echo "Submitted BCL ingest + SHA-256 verify job: $JID"

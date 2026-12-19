@@ -107,33 +107,24 @@ def _infer_instrument_type(instrument_id: str, params_root: ET.Element | None) -
 
 
 def _infer_kit_name(params_root: ET.Element | None, reads: list[ReadSpec]) -> str:
-    """Best-effort extraction of kit/flowcell type (e.g. 'P4 50', 'P1 300') from RunParameters.xml."""
+    """Best-effort extraction of concise kit/flowcell type (e.g. 'P4 Reagent Cartridge (88 Cycles)') from RunParameters.xml."""
     if params_root is not None:
-        # NextSeq 1000/2000 & NovaSeq X store cartridge/flowcell names in ConsumableInfo or FlowCellType
-        parts: list[str] = []
-        for tag in ("FlowCellMode", "FlowCellType", "FlowCellName", "CartridgeMode", "ReagentKitName"):
+        # Prefer the single most informative tag (CartridgeMode / ReagentKitName) before FlowCellMode
+        for tag in ("CartridgeMode", "ReagentKitName", "FlowCellMode", "FlowCellType", "FlowCellName"):
             el = params_root.find(f".//{tag}")
             if el is not None and el.text and el.text.strip():
                 val = el.text.strip()
-                if val not in parts:
-                    parts.append(val)
-        if not parts:
-            for cons in params_root.findall(".//ConsumableInfo"):
-                ctype = (cons.findtext("Type") or "").strip().lower()
-                name = (cons.findtext("Name") or "").strip()
-                mode = (cons.findtext("Mode") or "").strip()
-                if "cartridge" in ctype or "flowcell" in ctype or "reagent" in ctype:
-                    tok = name or mode
-                    if tok and tok not in parts:
-                        parts.append(tok)
-        if parts:
-            # Drop shorter prefixes already contained inside a fuller kit name (e.g. 'P4' + 'P4 50' -> 'P4 50')
-            dedup: list[str] = []
-            for p in parts:
-                if any(p != q and p.lower() in q.lower() for q in parts):
-                    continue
-                dedup.append(p)
-            return " ".join((dedup or parts)[:2])
+                # Strip redundant leading instrument prefix (e.g. 'NextSeq 2000 P4 ...' -> 'P4 ...')
+                val = re.sub(r"^(?:NextSeq\s+\d+(?:/\d+)?|NovaSeq\s+\w+|MiSeq|MiniSeq)\s+", "", val, flags=re.IGNORECASE)
+                return val
+        for cons in params_root.findall(".//ConsumableInfo"):
+            ctype = (cons.findtext("Type") or "").strip().lower()
+            name = (cons.findtext("Name") or "").strip()
+            mode = (cons.findtext("Mode") or "").strip()
+            if "cartridge" in ctype or "flowcell" in ctype or "reagent" in ctype:
+                tok = name or mode
+                if tok:
+                    return tok
 
     # Fallback from total template cycles
     tmpl_cycles = sum(r.num_cycles for r in reads if not r.is_indexed)

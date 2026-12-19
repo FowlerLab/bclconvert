@@ -469,13 +469,23 @@ def test_ingest_sha256_verification_and_guarded_cleanup(tmp_path: Path, monkeypa
 
     runner = CliRunner()
 
-    # 1. Incomplete marker gate: removing CopyComplete.txt must block ingest unless --allow-incomplete
-    (src_run / "CopyComplete.txt").unlink()
+    # 1. Incomplete marker gate: removing RTAComplete.txt must block ingest unless --allow-incomplete
+    (src_run / "RTAComplete.txt").unlink()
     r_inc = runner.invoke(main, ["ingest", str(src_run), "--dest-root", str(illumina_root)])
     assert r_inc.exit_code != 0
 
-    # Restore CopyComplete.txt and run full ingest + SHA-256 verification
-    (src_run / "CopyComplete.txt").write_text("done\n", encoding="utf-8")
+    # Restore RTAComplete.txt (and omit CopyComplete.txt like NextSeq 2000 direct-to-NFS drops)
+    (src_run / "RTAComplete.txt").write_text("done\n", encoding="utf-8")
+    (src_run / "CopyComplete.txt").unlink()
+
+    # Guardrail: refuse to overwrite ANY existing non-empty directory in raw_data without --force
+    existing_dest = illumina_root / "261218_VH00123_46_AACDEFGM6"
+    existing_dest.mkdir(parents=True, exist_ok=True)
+    (existing_dest / "existing_file.txt").write_text("do not overwrite\n", encoding="utf-8")
+    r_exists = runner.invoke(main, ["ingest", str(src_run), "--dest-root", str(illumina_root)])
+    assert r_exists.exit_code != 0
+    (existing_dest / "existing_file.txt").unlink()
+
     r_ing = runner.invoke(
         main,
         ["ingest", str(src_run), "--dest-root", str(illumina_root), "--threads", "2", "--operator", "dfowler"],
@@ -483,7 +493,7 @@ def test_ingest_sha256_verification_and_guarded_cleanup(tmp_path: Path, monkeypa
     assert r_ing.exit_code == 0, r_ing.output
     ing_data = json.loads(r_ing.output)
     assert ing_data["verified"] is True
-    assert ing_data["n_files"] >= 5
+    assert ing_data["n_files"] == 4
     dst_run = illumina_root / "261218_VH00123_46_AACDEFGM6"
     assert (dst_run / "ingest_manifest.json").is_file()
 

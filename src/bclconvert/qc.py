@@ -102,27 +102,26 @@ def _parse_index_hopping(path: Path) -> tuple[int, int]:
 
 
 def _parse_top_unknown(path: Path) -> list[dict[str, Any]]:
+    """Aggregate Top_Unknown_Barcodes.csv across lanes by (index, index2) so multi-lane flowcells sum cleanly."""
     if not path.is_file():
         return []
-    out: list[dict[str, Any]] = []
+    agg: dict[tuple[str, str], int] = {}
     with path.open("r", encoding="utf-8-sig", newline="") as fh:
         for row in csv.DictReader(fh):
             i1 = (row.get("index") or row.get("Index") or "").strip().upper()
             i2 = (row.get("index2") or row.get("Index2") or "").strip().upper()
             reads = _to_int(row.get("# Reads") or row.get("Reads"))
-            pct_all = _to_float(row.get("% of All Reads"))
-            pct_unk = _to_float(row.get("% of Unknown Barcodes"))
             if i1 or i2:
-                out.append(
-                    {
-                        "index": i1,
-                        "index2": i2,
-                        "barcode": f"{i1}+{i2}" if i2 else i1,
-                        "reads": reads,
-                        "pct_of_all": (pct_all * 100.0 if pct_all is not None and pct_all <= 1.0 else pct_all),
-                        "pct_of_unknown": (pct_unk * 100.0 if pct_unk is not None and pct_unk <= 1.0 else pct_unk),
-                    }
-                )
+                agg[(i1, i2)] = agg.get((i1, i2), 0) + reads
+    out: list[dict[str, Any]] = [
+        {
+            "index": i1,
+            "index2": i2,
+            "barcode": f"{i1}+{i2}" if i2 else i1,
+            "reads": reads,
+        }
+        for (i1, i2), reads in agg.items()
+    ]
     out.sort(key=lambda x: x["reads"], reverse=True)
     return out
 
@@ -598,9 +597,9 @@ def generate_demux_qc(
         if reads == 0:
             swarns.append("0 reads")
         elif ratio is not None and ratio < 0.5:
-            swarns.append(f"under-represented ({ratio:.2f}x req)")
+            swarns.append(f"low ({ratio:.2f}x req)")
         elif ratio is not None and ratio > 2.5:
-            swarns.append(f"over-represented ({ratio:.2f}x req)")
+            swarns.append(f"high ({ratio:.2f}x req)")
         if q30_pct is not None and q30_pct < 85.0:
             swarns.append(f"low Q30 ({q30_pct:.1f}%)")
 

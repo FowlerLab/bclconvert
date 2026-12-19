@@ -25,8 +25,18 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def check_source_ready(source_dir: Path, *, allow_incomplete: bool = False) -> dict[str, bool]:
-    """Verify an instrument BCL drop folder has RunInfo.xml and completion markers before copying."""
+def check_source_ready(
+    source_dir: Path,
+    *,
+    allow_incomplete: bool = False,
+    require_copy_complete: bool = False,
+) -> dict[str, bool]:
+    """Verify an instrument BCL drop folder has RunInfo.xml and RTAComplete.txt before copying.
+
+    Note: NextSeq 2000 instruments writing directly to an NFS mount (e.g. 3rdfl_phoenix2000) emit
+    `RTAComplete.txt` without `CopyComplete.txt`, so `CopyComplete.txt` is recorded in the manifest
+    but only enforced when `require_copy_complete=True`.
+    """
     src = Path(source_dir).resolve()
     if not src.is_dir():
         raise FileNotFoundError(f"Instrument source directory not found: {src}")
@@ -38,12 +48,12 @@ def check_source_ready(source_dir: Path, *, allow_incomplete: bool = False) -> d
     missing: list[str] = []
     if not rta:
         missing.append("RTAComplete.txt")
-    if not copy_done:
+    if require_copy_complete and not copy_done:
         missing.append("CopyComplete.txt")
     if missing and not allow_incomplete:
         raise RuntimeError(
             f"Source run {src} is missing completion marker(s): {', '.join(missing)}. "
-            "Wait until instrument transfer finishes, or pass --allow-incomplete to override."
+            "Wait until instrument run/transfer finishes, or pass --allow-incomplete to override."
         )
     return {"rta_complete": rta, "copy_complete": copy_done}
 
@@ -169,18 +179,11 @@ def ingest_bcl_run(
     manifest_path = dst / INGEST_MANIFEST_FILENAME
 
     if not verify_only:
-        if manifest_path.is_file() and not force:
-            try:
-                old = json.loads(manifest_path.read_text(encoding="utf-8"))
-                if old.get("verified"):
-                    raise FileExistsError(
-                        f"Destination {dst} already has a verified {INGEST_MANIFEST_FILENAME}. "
-                        "Pass --verify-only to re-check hashes or --force to re-sync."
-                    )
-            except FileExistsError:
-                raise
-            except Exception:
-                pass
+        if dst.exists() and any(dst.iterdir()) and not force:
+            raise FileExistsError(
+                f"Destination directory {dst} already exists and is non-empty — refusing to overwrite anything in raw_data. "
+                "Verify the target path, pass --verify-only to re-check hashes, or pass --force explicitly."
+            )
         copy_method = _copy_run_tree(src, dst, use_rsync=use_rsync)
     else:
         if not dst.is_dir():

@@ -80,6 +80,11 @@ uv run bclconvert cleanup-source /net/fowler/vol1/shared/raw_data/illumina/26121
 ## 4. Strict UW GS Cluster Safety & Compute Rules
 
 - **Allowed write targets only:** Never write, modify, move, or delete files outside `$HOME` (`~`) or `/net/fowler/vol1/shared/raw_data/illumina/<target_run>/demux*` and `/net/fowler/vol1/shared/raw_data/illumina/{runs.tsv,runs.html}` (unless explicitly approved by the user in the session).
+- **Mandatory Pre-Write Confirmation Gate for `raw_data/`:** Before writing **anything** inside `/net/fowler/vol1/shared/raw_data/` — whether staging raw BCLs via `bclconvert ingest` / `ingest-sge` OR launching demultiplexing into `<run>/demux/` — the agent **MUST** inspect the target directory first (`ls -la`) and prompt the user with a concise confirmation showing:
+  1. Exact **source path** (instrument drop dir or BCL dir)
+  2. Exact **destination path** to be written inside `raw_data/illumina/`
+  3. Whether that destination is a **brand-new path** (never overwrite an existing non-empty run or `demux/` directory; both `bclconvert ingest` and `bclconvert run` refuse to overwrite non-empty targets by default)
+  4. Wait for **explicit user confirmation** that the destination is the right place before launching the job.
 - **Raw BCLs are strictly read-only:** Never modify, rename, or delete anything inside `<run>/Data/`, `<run>/InterOp/`, `RunInfo.xml`, or `RunParameters.xml`. Never auto-delete raw BCLs.
 - **Never overwrite an existing verified `demux/` directory silently:** If re-demultiplexing is required (e.g. a sample index typo was discovered), write to a versioned directory (`<run>/demux_v2/`) and mark the old `provenance.json` `status: superseded`.
 - **Dataset-local `AGENTS.md` progressive disclosure:** Before converting or probing a run, check for and read any `AGENTS.md` inside `/net/fowler/vol1/shared/raw_data/illumina/` or `<run>/`. Agents may create or update a dataset-local `AGENTS.md` inside `<run>/` (after confirming with the user) to record run-specific quirks (e.g. mixed custom primers or swapped indices).
