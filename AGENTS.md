@@ -14,8 +14,9 @@ This file provides practical instructions for AI agents (Antigravity, Claude Cod
 bclconvert/
 ├── pyproject.toml                   # uv package metadata, deps, CLI entrypoint (`bclconvert`)
 ├── src/bclconvert/
-│   ├── cli.py                       # Click CLI: inspect-bcl, convert-sheet, probe, sge-script, run, qc, verify, catalog, notify-slack
+│   ├── cli.py                       # Click CLI: inspect-bcl, ingest, ingest-sge, convert-sheet, probe, sge-script, run, qc, verify, catalog, cleanup-source, notify-slack
 │   ├── bcl_meta.py                  # RunInfo.xml & RunParameters.xml parser (cycles, IsReverseComplement, instrument, kit, first tile)
+│   ├── ingest.py                    # Instrument drop -> raw_data/illumina/ copy + parallel SHA-256 verification + guarded cleanup-source
 │   ├── sheet.py                     # Messy Google Sheet / bcl2fastq v1 -> strict bcl-convert v2 converter + validator + OverrideCycles + Hamming/dark-cycle checks
 │   ├── probe.py                     # Fast 1-tile bcl-convert empirical probe (catches NextSeq 2000 i5 double-revcomp & OverrideCycles errors in ~15s)
 │   ├── runner.py                    # bcl-convert/4.4.6 execution, Undetermined isolation, pooling-sheet archiving, read-only locking
@@ -39,8 +40,14 @@ Always run through `uv` (set `MPLCONFIGDIR=/tmp/mpl_cache` in sandboxed environm
 uv sync --extra dev
 MPLCONFIGDIR=/tmp/mpl_cache uv run pytest -v
 
+# 0. Stage raw BCLs from instrument drop (e.g. /net/fowler/vol1/instrument/nextseq/3rdfl_phoenix2000/<run>)
+#    into raw_data/illumina/<run> via compute node (copy + parallel SHA-256 verification)
+uv run bclconvert ingest-sge /net/fowler/vol1/instrument/nextseq/3rdfl_phoenix2000/261218_VH00123_46_AACDEFGM5 \
+  --dest-root /net/fowler/vol1/shared/raw_data/illumina \
+  --sge-dir ~/antigravity/bclconvert_sge/261218_ingest --operator dfowler
+
 # 1. Inspect BCL run metadata (RunInfo.xml + RunParameters.xml)
-uv run bclconvert inspect-bcl /net/fowler/vol1/shared/raw_data/illumina/261217_VH00123_45_AACDEFGM5
+uv run bclconvert inspect-bcl /net/fowler/vol1/shared/raw_data/illumina/261218_VH00123_46_AACDEFGM5
 
 # 2. Convert messy Google Sheet CSV export -> validated bcl-convert v2 SampleSheet.csv
 uv run bclconvert convert-sheet gsheet_export.csv \
@@ -64,7 +71,10 @@ uv run bclconvert catalog /net/fowler/vol1/shared/raw_data/illumina
 
 # 6. Preview (dry-run) or post demux summary + QC PDF to #ngs_sequencing
 uv run bclconvert notify-slack /path/to/staged_demux \
-  --cluster-path /net/fowler/vol1/shared/raw_data/illumina/261217_VH00123_45_AACDEFGM5/demux [--send]
+  --cluster-path /net/fowler/vol1/shared/raw_data/illumina/261218_VH00123_46_AACDEFGM5/demux [--send]
+
+# 7. Preview (dry-run) or clean up original instrument drop folder ONLY after ingest SHA-256 + demux verify pass
+uv run bclconvert cleanup-source /net/fowler/vol1/shared/raw_data/illumina/261218_VH00123_46_AACDEFGM5 [--confirm-delete]
 ```
 
 ## 4. Strict UW GS Cluster Safety & Compute Rules
@@ -79,7 +89,7 @@ uv run bclconvert notify-slack /path/to/staged_demux \
 
 ## 5. Agentic Demux Interview & Launch Protocol
 
-1. **Authenticate & inspect BCL:** Verify `ssh -o BatchMode=yes gs` works, check `raw_data/illumina/runs.tsv` to confirm the run hasn't already been demuxed, and run `bclconvert inspect-bcl <bcl_dir>` to inspect cycles, `IsReverseComplement`, kit, and `RTAComplete.txt`.
+1. **Authenticate, locate & stage raw BCLs:** Verify `ssh -o BatchMode=yes gs` works and check `raw_data/illumina/runs.tsv` to confirm the run hasn't already been demuxed. If the run is still in an instrument drop folder (e.g. `/net/fowler/vol1/instrument/nextseq/3rdfl_phoenix2000/<run_id>`), check `RTAComplete.txt` & `CopyComplete.txt`, confirm with the user, and submit `00_ingest.sge` (`bclconvert ingest-sge`) to copy into `/net/fowler/vol1/shared/raw_data/illumina/<run_id>` and independently SHA-256 verify every file (`ingest_manifest.json`). Then run `bclconvert inspect-bcl <bcl_dir>` to inspect cycles, `IsReverseComplement`, kit, and completion markers.
 2. **Fetch Google Sheet tab (read-only):** Export the specified tab from **Fowler Lab LABELseq NGS Sample Sheets** (`14EG_tpbGDmHR-IVqL8UzU29CKG7_qtu1z-jdrgkyqF8`) to a local/scratch CSV snapshot.
 3. **Convert & statically validate:** Run `bclconvert convert-sheet` against `--bcl-dir`. Review all `Sample_ID` renames, mixed-length `OverrideCycles`, Hamming/dark-cycle warnings, and `pipeline_notes` coverage.
 4. **Concise interview (only for genuine ambiguities):**
@@ -100,6 +110,7 @@ uv run bclconvert notify-slack /path/to/staged_demux \
    - Run `bclconvert notify-slack <local_stage> --cluster-path /net/fowler/vol1/shared/raw_data/illumina/<run>/demux` in default **dry-run preview** mode.
    - Show the exact drafted message and QC PDF attachment; post with `--send` **only after explicit user confirmation**.
    - Share the ready-to-use `seqtoscore` handoff path so lab members can immediately start variant scoring.
+9. **Post-Demux Instrument Drop Cleanup Gate:** If the run was staged via `bclconvert ingest`, run `bclconvert cleanup-source <run_dir>` (dry-run preview — verifies both `ingest_manifest.json` `verified: true` and `verify --strict` on `<run_dir>/demux`). Show the user the verified source path, GB to reclaim, and SHA-256 tree digest, and **wait for explicit user confirmation** before running `--confirm-delete` (or handing the user the exact `rm -rf` command if owned by an instrument service account).
 
 ## 6. Critical Invariants
 

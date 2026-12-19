@@ -163,3 +163,86 @@ echo "Monitor with: qstat -j $JID"
         "demux_script": demux_script,
         "submit_script": submit_script,
     }
+
+
+def write_ingest_sge_script(
+    *,
+    source_dir: Path,
+    dest_root: Path,
+    output_dir: Path,
+    run_name: str | None = None,
+    operator: str | None = None,
+    cpus: int = 4,
+    mem_per_slot: str = "4G",
+    h_rt: str = "04:00:00",
+    allow_incomplete: bool = False,
+    job_prefix: str = "bcl_ingest",
+    project: str | None = None,
+    cli_bin: str | None = None,
+) -> dict[str, Path]:
+    """Write a UW GS SGE script (00_ingest.sge + submit_ingest.sh) to copy + SHA-256 verify raw BCLs off nexus3."""
+    src = Path(source_dir).resolve()
+    dst_root = Path(dest_root).resolve()
+    sge_dir = Path(output_dir).resolve()
+    sge_dir.mkdir(parents=True, exist_ok=True)
+    log_dir = sge_dir / "logs"
+    proj_line = f"#$ -P {project}\n" if project else ""
+    cmd = cli_bin or _default_cli_cmd()
+
+    flags = [
+        f'--dest-root "{dst_root}"',
+        f"--threads {cpus}",
+    ]
+    if run_name:
+        flags.append(f'--run-name "{run_name}"')
+    if operator:
+        flags.append(f'--operator "{operator}"')
+    if allow_incomplete:
+        flags.append("--allow-incomplete")
+    flags_str = " \\\n  ".join(flags)
+
+    ingest_script = sge_dir / "00_ingest.sge"
+    ingest_script.write_text(
+        f"""#!/usr/bin/env bash
+#$ -S /bin/bash
+#$ -N {job_prefix}
+{proj_line}#$ -pe serial {cpus}
+#$ -l mfree={mem_per_slot}
+#$ -l h_rt={h_rt}
+#$ -cwd
+#$ -j y
+#$ -o {log_dir}/ingest.$JOB_ID.log
+
+set -euo pipefail
+mkdir -p "{log_dir}"
+
+{cmd} ingest "{src}" \\
+  {flags_str}
+""",
+        encoding="utf-8",
+    )
+
+    submit_script = sge_dir / "submit_ingest.sh"
+    submit_script.write_text(
+        f"""#!/usr/bin/env bash
+set -euo pipefail
+export PATH="/opt/sge/bin/lx-amd64:$PATH"
+if ! command -v qsub >/dev/null 2>&1 && [ -f /opt/sge/default/common/settings.sh ]; then
+  set +u
+  # shellcheck disable=SC1091
+  source /opt/sge/default/common/settings.sh
+  set -u
+fi
+mkdir -p "{log_dir}"
+JID=$(qsub -terse "{ingest_script}")
+echo "Submitted BCL ingest + SHA-256 verify job: $JID"
+echo "Monitor with: qstat -j $JID"
+""",
+        encoding="utf-8",
+    )
+    submit_script.chmod(0o755)
+
+    return {
+        "ingest_script": ingest_script,
+        "submit_script": submit_script,
+    }

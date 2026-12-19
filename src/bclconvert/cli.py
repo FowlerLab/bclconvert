@@ -10,6 +10,7 @@ import click
 
 from bclconvert import __version__
 from bclconvert.bcl_meta import inspect_bcl_dir
+from bclconvert.ingest import cleanup_ingest_source, ingest_bcl_run
 from bclconvert.probe import run_bcl_probe
 from bclconvert.provenance import build_run_catalog, verify_demux, write_demux_provenance
 from bclconvert.qc import generate_demux_qc
@@ -19,7 +20,7 @@ from bclconvert.runner import (
     lock_demux_outputs,
     run_bcl_convert,
 )
-from bclconvert.sge import DEFAULT_BCLCONVERT_MODULE, write_sge_scripts
+from bclconvert.sge import DEFAULT_BCLCONVERT_MODULE, write_ingest_sge_script, write_sge_scripts
 from bclconvert.sheet import (
     parse_sample_sheet,
     validate_and_prepare_sheet,
@@ -48,6 +49,107 @@ def cmd_inspect_bcl(bcl_dir: Path) -> None:
     out = meta.to_dict()
     out["bcl_convert_on_path"] = detect_bcl_convert_version()
     click.echo(json.dumps(out, indent=2))
+
+
+@main.command("ingest")
+@click.argument("source_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--dest-root", type=click.Path(path_type=Path), required=True, help="Target Illumina root (e.g. /net/fowler/vol1/shared/raw_data/illumina).")
+@click.option("--run-name", type=str, default=None, help="Override destination folder name (default: native source folder name).")
+@click.option("--threads", type=int, default=4, show_default=True, help="Parallel SHA-256 verification threads.")
+@click.option("--allow-incomplete", is_flag=True, help="Allow ingest even if RTAComplete.txt or CopyComplete.txt is missing.")
+@click.option("--verify-only", is_flag=True, help="Skip copying; independently SHA-256 verify existing destination against source.")
+@click.option("--force", is_flag=True, help="Re-sync even if a verified ingest_manifest.json already exists.")
+@click.option("--no-rsync", is_flag=True, help="Use pure-Python copy fallback instead of rsync.")
+@click.option("--operator", type=str, default=None, help="Operator name/handle.")
+def cmd_ingest(
+    source_dir: Path,
+    dest_root: Path,
+    run_name: str | None,
+    threads: int,
+    allow_incomplete: bool,
+    verify_only: bool,
+    force: bool,
+    no_rsync: bool,
+    operator: str | None,
+) -> None:
+    """Copy a raw Illumina run from an instrument drop dir into raw_data/illumina/ and SHA-256 verify every file."""
+    res = ingest_bcl_run(
+        source_dir,
+        dest_root,
+        run_name=run_name,
+        threads=threads,
+        allow_incomplete=allow_incomplete,
+        verify_only=verify_only,
+        force=force,
+        use_rsync=not no_rsync,
+        operator=operator,
+    )
+    click.echo(json.dumps(res, indent=2))
+
+
+@main.command("ingest-sge")
+@click.argument("source_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--dest-root", type=click.Path(path_type=Path), required=True, help="Target raw_data/illumina root.")
+@click.option("--sge-dir", type=click.Path(path_type=Path), required=True, help="Directory to write 00_ingest.sge & submit_ingest.sh.")
+@click.option("--run-name", type=str, default=None)
+@click.option("--operator", type=str, default=None)
+@click.option("--cpus", type=int, default=4, show_default=True)
+@click.option("--mem-per-slot", type=str, default="4G", show_default=True)
+@click.option("--h-rt", type=str, default="04:00:00", show_default=True)
+@click.option("--allow-incomplete", is_flag=True)
+@click.option("--project", type=str, default=None)
+@click.option("--cli-bin", type=str, default=None)
+def cmd_ingest_sge(
+    source_dir: Path,
+    dest_root: Path,
+    sge_dir: Path,
+    run_name: str | None,
+    operator: str | None,
+    cpus: int,
+    mem_per_slot: str,
+    h_rt: str,
+    allow_incomplete: bool,
+    project: str | None,
+    cli_bin: str | None,
+) -> None:
+    """Generate UW GS SGE script (00_ingest.sge) to copy + SHA-256 verify raw BCLs on a compute node."""
+    scripts = write_ingest_sge_script(
+        source_dir=source_dir,
+        dest_root=dest_root,
+        output_dir=sge_dir,
+        run_name=run_name,
+        operator=operator,
+        cpus=cpus,
+        mem_per_slot=mem_per_slot,
+        h_rt=h_rt,
+        allow_incomplete=allow_incomplete,
+        project=project,
+        cli_bin=cli_bin,
+    )
+    click.echo(json.dumps({k: str(v) for k, v in scripts.items()}, indent=2))
+
+
+@main.command("cleanup-source")
+@click.argument("run_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--demux-dir", type=click.Path(file_okay=False, path_type=Path), default=None, help="Demux directory to verify (default: <run_dir>/demux).")
+@click.option("--allow-zero-reads", is_flag=True, help="Allow 0-read samples during demux verification gate.")
+@click.option("--confirm-delete", is_flag=True, help="Actually delete the verified instrument drop folder (default is dry-run preview).")
+def cmd_cleanup_source(
+    run_dir: Path,
+    demux_dir: Path | None,
+    allow_zero_reads: bool,
+    confirm_delete: bool,
+) -> None:
+    """Preview or delete the original instrument drop folder ONLY after ingest SHA-256 and demux verify pass."""
+    res = cleanup_ingest_source(
+        run_dir,
+        demux_dir=demux_dir,
+        allow_zero_reads=allow_zero_reads,
+        execute=confirm_delete,
+    )
+    click.echo(json.dumps(res, indent=2))
+    if not res["eligible"]:
+        sys.exit(1)
 
 
 @main.command("convert-sheet")

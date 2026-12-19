@@ -125,6 +125,23 @@ def write_demux_provenance(
     bcl_status = "present" if (bcl_meta is not None and bcl_meta.bcl_files_present) else "unknown"
     eff_operator = (operator or "").strip() or getpass.getuser() or "unknown"
 
+    ingest_info: dict[str, Any] | None = None
+    ingest_path = Path(bcl_dir_str) / "ingest_manifest.json"
+    if ingest_path.is_file():
+        try:
+            im = json.loads(ingest_path.read_text(encoding="utf-8"))
+            ingest_info = {
+                "path": str(ingest_path.resolve()),
+                "source_dir": im.get("source_dir", ""),
+                "verified": bool(im.get("verified")),
+                "n_files": int(im.get("n_files") or 0),
+                "total_bytes": int(im.get("total_bytes") or 0),
+                "tree_sha256": im.get("tree_sha256", ""),
+                "ingested_at": im.get("ingested_at", ""),
+            }
+        except Exception:
+            ingest_info = None
+
     payload = {
         "schema_version": 1,
         "run": {
@@ -163,6 +180,7 @@ def write_demux_provenance(
             "run_info_xml": _file_meta(Path(bcl_dir_str) / "RunInfo.xml", hash_sha256=True)
             if (Path(bcl_dir_str) / "RunInfo.xml").is_file()
             else None,
+            "ingest_manifest": ingest_info,
         },
         "qc": {
             "n_samples": qc_summary.get("n_samples", 0),

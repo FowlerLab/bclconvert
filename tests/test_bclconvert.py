@@ -458,3 +458,96 @@ def test_end_to_end_cli_run_verify_catalog_and_slack_preview(tmp_path: Path, mon
     for p in demux_dir.rglob("*"):
         if p.is_file():
             os.chmod(p, 0o644)
+
+
+def test_ingest_sha256_verification_and_guarded_cleanup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify instrument drop -> raw_data/illumina ingest, SHA-256 tamper detection, and cleanup-source gates."""
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "mpl"))
+    inst_root = tmp_path / "instrument" / "nextseq" / "3rdfl_phoenix2000"
+    illumina_root = tmp_path / "shared" / "raw_data" / "illumina"
+    src_run = _make_mock_bcl_dir(inst_root, run_id="261218_VH00123_46_AACDEFGM6", i7_cycles=9, i5_cycles=8)
+
+    runner = CliRunner()
+
+    # 1. Incomplete marker gate: removing CopyComplete.txt must block ingest unless --allow-incomplete
+    (src_run / "CopyComplete.txt").unlink()
+    r_inc = runner.invoke(main, ["ingest", str(src_run), "--dest-root", str(illumina_root)])
+    assert r_inc.exit_code != 0
+
+    # Restore CopyComplete.txt and run full ingest + SHA-256 verification
+    (src_run / "CopyComplete.txt").write_text("done\n", encoding="utf-8")
+    r_ing = runner.invoke(
+        main,
+        ["ingest", str(src_run), "--dest-root", str(illumina_root), "--threads", "2", "--operator", "dfowler"],
+    )
+    assert r_ing.exit_code == 0, r_ing.output
+    ing_data = json.loads(r_ing.output)
+    assert ing_data["verified"] is True
+    assert ing_data["n_files"] >= 5
+    dst_run = illumina_root / "261218_VH00123_46_AACDEFGM6"
+    assert (dst_run / "ingest_manifest.json").is_file()
+
+    # 2. ingest-sge script generation
+    r_isge = runner.invoke(
+        main,
+        [
+            "ingest-sge",
+            str(src_run),
+            "--dest-root",
+            str(illumina_root),
+            "--sge-dir",
+            str(tmp_path / "ingest_sge"),
+            "--operator",
+            "dfowler",
+        ],
+    )
+    assert r_isge.exit_code == 0, r_isge.output
+    isge_files = json.loads(r_isge.output)
+    assert "ingest" in Path(isge_files["ingest_script"]).read_text(encoding="utf-8")
+
+    # 3. Tamper detection: corrupting a copied CBCL fails --verify-only
+    copied_cbcl = dst_run / "Data" / "Intensities" / "BaseCalls" / "L001" / "C1.1" / "L001_1.cbcl"
+    copied_cbcl.write_bytes(b"CORRUPT")
+    r_bad = runner.invoke(main, ["ingest", str(src_run), "--dest-root", str(illumina_root), "--verify-only"])
+    assert r_bad.exit_code != 0
+    # Re-sync with --force restores exact SHA-256 match
+    r_fix = runner.invoke(main, ["ingest", str(src_run), "--dest-root", str(illumina_root), "--force"])
+    assert r_fix.exit_code == 0, r_fix.output
+
+    # 4. cleanup-source MUST refuse before demux is completed & verified
+    r_pre = runner.invoke(main, ["cleanup-source", str(dst_run)])
+    assert r_pre.exit_code != 0
+    assert src_run.is_dir()
+
+    # 5. Run demux on destination, verify provenance links ingest_manifest, then test cleanup-source preview & delete
+    raw_csv = _write_messy_fowler_pooling_csv(tmp_path / "gsheet_1218.csv")
+    v2_sheet = tmp_path / "SampleSheet_1218.csv"
+    fake_bin = _make_fake_bcl_convert_binary(tmp_path / "fake-bcl-convert")
+    assert runner.invoke(main, ["convert-sheet", str(raw_csv), "--bcl-dir", str(dst_run), "-o", str(v2_sheet)]).exit_code == 0
+    r_demux = runner.invoke(
+        main,
+        ["run", str(dst_run), "--sheet", str(v2_sheet), "--bcl-convert-bin", str(fake_bin), "--operator", "dfowler"],
+    )
+    assert r_demux.exit_code == 0, r_demux.output
+    prov = json.loads((dst_run / "demux" / "provenance.json").read_text(encoding="utf-8"))
+    assert prov["inputs"]["ingest_manifest"]["verified"] is True
+    assert prov["inputs"]["ingest_manifest"]["source_dir"] == str(src_run.resolve())
+
+    # Dry-run preview passes eligibility and does NOT delete source
+    r_dry = runner.invoke(main, ["cleanup-source", str(dst_run)])
+    assert r_dry.exit_code == 0, r_dry.output
+    dry_data = json.loads(r_dry.output)
+    assert dry_data["eligible"] is True
+    assert dry_data["dry_run"] is True
+    assert dry_data["deleted"] is False
+    assert src_run.is_dir()
+
+    # Confirmed delete removes instrument drop & stamps ingest_manifest.json
+    r_del = runner.invoke(main, ["cleanup-source", str(dst_run), "--confirm-delete"])
+    assert r_del.exit_code == 0, r_del.output
+    del_data = json.loads(r_del.output)
+    assert del_data["deleted"] is True
+    assert not src_run.exists()
+    updated_manifest = json.loads((dst_run / "ingest_manifest.json").read_text(encoding="utf-8"))
+    assert updated_manifest["source_cleaned_at"] is not None
+
