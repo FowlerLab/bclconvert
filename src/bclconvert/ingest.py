@@ -29,13 +29,12 @@ def check_source_ready(
     source_dir: Path,
     *,
     allow_incomplete: bool = False,
-    require_copy_complete: bool = False,
 ) -> dict[str, bool]:
-    """Verify an instrument BCL drop folder has RunInfo.xml and RTAComplete.txt before copying.
+    """Verify an instrument BCL drop folder has RunInfo.xml, RTAComplete.txt, and CopyComplete.txt before copying.
 
-    Note: NextSeq 2000 instruments writing directly to an NFS mount (e.g. 3rdfl_phoenix2000) emit
-    `RTAComplete.txt` without `CopyComplete.txt`, so `CopyComplete.txt` is recorded in the manifest
-    but only enforced when `require_copy_complete=True`.
+    Note: Even on direct-to-NFS NextSeq 2000 drops, the instrument writes `RTAComplete.txt` when basecalling
+    ends and writes `CopyComplete.txt` later after post-run wrap-up (`RunCompletionStatus.xml`, `Manifest.tsv`,
+    final `RunParameters.xml`, `PrimaryAnalysisMetrics.csv`, `Logs.zip`). Requiring both ensures a complete archive.
     """
     src = Path(source_dir).resolve()
     if not src.is_dir():
@@ -48,12 +47,12 @@ def check_source_ready(
     missing: list[str] = []
     if not rta:
         missing.append("RTAComplete.txt")
-    if require_copy_complete and not copy_done:
+    if not copy_done:
         missing.append("CopyComplete.txt")
     if missing and not allow_incomplete:
         raise RuntimeError(
             f"Source run {src} is missing completion marker(s): {', '.join(missing)}. "
-            "Wait until instrument run/transfer finishes, or pass --allow-incomplete to override."
+            "Wait until instrument run & post-run wrap-up finish, or pass --allow-incomplete to override."
         )
     return {"rta_complete": rta, "copy_complete": copy_done}
 
