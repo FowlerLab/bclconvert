@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+.DS_Store
+*.fastq
+*.fastq.gz
+*.bcl
+*.cbcl
+output/
+work/
+reports/

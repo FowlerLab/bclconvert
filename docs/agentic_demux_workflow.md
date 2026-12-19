@@ -1,0 +1,15 @@
+# Agentic Demultiplexing Workflow (`bclconvert` → `seqtoscore`)
+
+Instead of hand-editing `SampleSheet.csv` files, fighting NextSeq 2000 `Index2` reverse-complement bugs, or manually writing SGE scripts, give an AI agent a one-sentence prompt once the raw Illumina run folder is moved into `/net/fowler/vol1/shared/raw_data/illumina/`:
+
+> *"Demux `/net/fowler/vol1/shared/raw_data/illumina/261217_VH00123_45_AACDEFGM5` using tab `12172026_p4_50` from Fowler Lab LABELseq NGS Sample Sheets."*
+
+## Step-by-Step Flow
+
+1. **Inspect & Check Primary Record:** Agent checks `/net/fowler/vol1/shared/raw_data/illumina/runs.tsv` to avoid duplicating an existing demux, reads any dataset-local `AGENTS.md`, and runs `bclconvert inspect-bcl` on `RunInfo.xml` & `RunParameters.xml`.
+2. **Fetch & Convert Sheet:** Agent exports the Google Sheet tab read-only and runs `bclconvert convert-sheet --bcl-dir <run>`. It flags sanitized `Sample_ID` renames, mixed-length `OverrideCycles`, index collisions, 2-channel all-`G` dark cycles, and missing `pipeline_notes`.
+3. **1-Tile Empirical Probe (`00_probe.sge`):** Runs `bcl-convert/4.4.6` on a single tile (`~15 s` on a compute node) and checks `Top_Unknown_Barcodes.csv` across all `(i7, i5)` orientations. If any primer group has legacy `bcl2fastq` reverse-complemented `index2`, the probe catches it immediately and tells you the exact `--revcomp-index2` / `--revcomp-i5-project` flag to apply.
+4. **Pre-Launch Confirmation Gate:** Agent displays a summary table (paths, sample count, `OverrideCycles`, probe `% demuxed`, `Sample_ID` renames, `pipeline_notes` status) and waits for explicit user approval.
+5. **SGE Demux, Verify & Primary Record:** Submits `01_bclconvert.sge` (`module load bcl-convert/4.4.6`), isolates `Undetermined` into `<run>/demux/undetermined/`, runs `qc`, writes `provenance.json`, locks `<run>/demux/` read-only, runs `verify --strict`, and atomically updates `raw_data/illumina/runs.tsv` & `runs.html`.
+6. **Slack `#ngs_sequencing` Announcement:** Agent previews the run summary + native multi-page `demux_qc_summary.pdf` in dry-run mode and posts with `--send` only after user confirmation.
+7. **Zero-Touch Handoff to `seqtoscore`:** Because `<run>/demux/SampleSheet.csv` carries `custom_pipeline_notes`, any lab member can immediately run `seqtoscore` pointing at `/net/fowler/vol1/shared/raw_data/illumina/<run_id>` (or `<run_id>/demux`).
