@@ -79,7 +79,7 @@ uv run bclconvert cleanup-source /net/fowler/vol1/shared/raw_data/illumina/26121
 
 ## 4. Strict UW GS Cluster Safety & Compute Rules
 
-- **Allowed write targets only:** Never write, modify, move, or delete files outside `$HOME` (`~`) or `/net/fowler/vol1/shared/raw_data/illumina/<target_run>/demux*` and `/net/fowler/vol1/shared/raw_data/illumina/{runs.tsv,runs.html}` (unless explicitly approved by the user in the session).
+- **Allowed write targets only:** Never write, modify, move, or delete files outside `$HOME` (`~`) or `/net/fowler/vol1/shared/raw_data/illumina/<target_run>/demux*` and `/net/fowler/vol1/shared/raw_data/illumina/{runs.tsv,runs.html}` (unless explicitly approved by the user in the session). Note that PacBio BC LUTs from `subassembly_lite` and scored experiments from `seqtoscore` live under `/net/fowler/vol1/shared/pipeline_outputs/` (`SUBASSEMBLY/<run_id>/`, `LABELSEQ/`, `SORTSEQ/`, `GROWTH/`, `LibraryBuild/`), never in `raw_data/`.
 - **Mandatory Pre-Write Confirmation Gate for `raw_data/`:** Before writing **anything** inside `/net/fowler/vol1/shared/raw_data/` — whether staging raw BCLs via `bclconvert ingest` / `ingest-sge` OR launching demultiplexing into `<run>/demux/` — the agent **MUST** inspect the target directory first (`ls -la`) and prompt the user with a concise confirmation showing:
   1. Exact **source path** (instrument drop dir or BCL dir)
   2. Exact **destination path** to be written inside `raw_data/illumina/`

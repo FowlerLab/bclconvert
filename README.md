@@ -40,6 +40,8 @@ uv run bclconvert notify-slack /path/to/staged_demux \
 
 ## Shared Cluster Layout
 
+Across the three Fowler Lab pipelines, `/net/fowler/vol1/shared/raw_data/` stores immutable raw instrument runs (plus verified Illumina `demux/` outputs), while all derived PacBio BC LUTs and variant-scoring runs live under `/net/fowler/vol1/shared/pipeline_outputs/` (`SUBASSEMBLY/<run_id>/`, `LABELSEQ/`, `SORTSEQ/`, `GROWTH/`, `LibraryBuild/`):
+
 ```text
 /net/fowler/vol1/shared/raw_data/illumina/
 ├── runs.tsv                                      # Primary record TSV (atomic 0o664)
