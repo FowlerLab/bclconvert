@@ -64,6 +64,7 @@ Across the four Fowler Lab pipelines, `/net/fowler/vol1/shared/raw_data/` stores
 
 ## Documentation
 
+- **[Visual Lab Guide (2-page Quick Reference + Printable PDF)](https://fowler-web.gs.washington.edu/#guides/bclconvert)** — Live guide hosted in the Fowler Lab Dashboard ([Architecture Overview](https://fowler-web.gs.washington.edu/#guides/overview))
 - [docs/samplesheet_v2_guide.md](docs/samplesheet_v2_guide.md) — Filling out `template_bclconvert` and `bcl-convert/4.4.6` v2 rules
 - [docs/agentic_demux_workflow.md](docs/agentic_demux_workflow.md) — End-to-end agent workflow, 1-tile probe, and `seqtoscore` handoff
 - [docs/slack_notifications.md](docs/slack_notifications.md) — Shared `#ngs_sequencing` Slack Bot setup
