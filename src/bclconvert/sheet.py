@@ -15,6 +15,158 @@ _DNA_RE = re.compile(r"^[ACGT]+$")
 _VALID_SAMPLE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 _COMP_TABLE = str.maketrans("ACGTacgtNn", "TGCAtgcaNn")
 
+ASSAY_TO_PIPELINE: dict[str, str] = {
+    "labelseq_abundance": "labelseq",
+    "labelseq_activity": "labelseq",
+    "labelseq_interaction": "labelseq",
+    "sortseq": "sortseq",
+    "growth": "growth",
+    "barcode_qc": "barcode_qc",
+}
+VALID_ASSAYS: tuple[str, ...] = tuple(ASSAY_TO_PIPELINE.keys())
+
+
+def infer_pipeline_from_assay(assay: str) -> str:
+    """Infer canonical seqtoscore pipeline name from an Assay value."""
+    norm = (assay or "").strip().lower()
+    if not norm:
+        return ""
+    if norm in ASSAY_TO_PIPELINE:
+        return ASSAY_TO_PIPELINE[norm]
+    if norm.startswith("labelseq"):
+        return "labelseq"
+    if norm.startswith("sortseq"):
+        return "sortseq"
+    if norm.startswith("growth"):
+        return "growth"
+    if norm.startswith("barcode_qc") or norm.startswith("barcodeqc"):
+        return "barcode_qc"
+    return ""
+
+
+def _parse_kv_notes(notes_str: str) -> tuple[dict[str, str], list[str]]:
+    """Parse semicolon-delimited 'key=value' pairs plus any bare freeform tokens."""
+    kv: dict[str, str] = {}
+    bare: list[str] = []
+    for raw_tok in (notes_str or "").split(";"):
+        tok = _clean_custom_value(raw_tok)
+        if not tok:
+            continue
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            k_clean = k.strip().lower()
+            v_clean = v.strip()
+            if k_clean and v_clean:
+                kv[k_clean] = v_clean
+            elif tok:
+                bare.append(tok)
+        else:
+            bare.append(tok)
+    return kv, bare
+
+
+def compose_pipeline_notes(
+    *,
+    assay: str = "",
+    pipeline: str = "",
+    library: str = "",
+    sample_project: str = "",
+    condition: str = "",
+    channel_bin: str = "",
+    channel: str = "",
+    bin_val: str = "",
+    timepoint: str = "",
+    rep: str = "",
+    extra_notes: str = "",
+    legacy_pipeline_notes: str = "",
+) -> str:
+    """Compose canonical semicolon-separated pipeline_notes from structured columns + optional notes.
+
+    - If only legacy_pipeline_notes is provided (no structured columns filled), returns it cleaned verbatim.
+    - If any structured column is populated, infers `pipeline` from `assay` when omitted, falls back
+      `library` to `sample_project` when omitted, maps `channel_bin` to `bin=` for sortseq or `channel=`
+      for labelseq/growth, and merges any `extra_notes` (and `legacy_pipeline_notes`) without duplicate keys.
+    """
+    assay_c = _clean_custom_value(assay)
+    pipeline_c = _clean_custom_value(pipeline)
+    library_c = _clean_custom_value(library)
+    project_c = _clean_custom_value(sample_project)
+    condition_c = _clean_custom_value(condition)
+    channel_bin_c = _clean_custom_value(channel_bin)
+    channel_c = _clean_custom_value(channel)
+    bin_c = _clean_custom_value(bin_val)
+    timepoint_c = _clean_custom_value(timepoint)
+    rep_c = _clean_custom_value(rep)
+    extra_c = _clean_custom_value(extra_notes)
+    legacy_c = _clean_custom_value(legacy_pipeline_notes)
+
+    has_structured = any(
+        [assay_c, pipeline_c, library_c, condition_c, channel_bin_c, channel_c, bin_c, timepoint_c, rep_c]
+    )
+    if not has_structured:
+        if legacy_c and extra_c:
+            # Merge both cleanly without duplicate keys
+            l_kv, l_bare = _parse_kv_notes(legacy_c)
+            e_kv, e_bare = _parse_kv_notes(extra_c)
+            merged = {**l_kv, **e_kv}
+            parts = [f"{k}={v}" for k, v in merged.items()]
+            for tok in l_bare + e_bare:
+                if tok not in parts:
+                    parts.append(tok)
+            return "; ".join(parts)
+        return legacy_c or extra_c
+
+    # Start with legacy_pipeline_notes (lowest priority, e.g. round-tripping SampleSheet.csv)
+    legacy_kv, legacy_bare = _parse_kv_notes(legacy_c)
+    extra_kv, extra_bare = _parse_kv_notes(extra_c)
+
+    eff_assay = assay_c or legacy_kv.get("assay", "")
+    eff_pipeline = (
+        extra_kv.get("pipeline")
+        or pipeline_c
+        or infer_pipeline_from_assay(eff_assay)
+        or legacy_kv.get("pipeline", "")
+    )
+    eff_library = library_c or extra_kv.get("library") or legacy_kv.get("library") or project_c
+    eff_condition = condition_c or extra_kv.get("condition") or legacy_kv.get("condition", "")
+    eff_rep = rep_c or extra_kv.get("rep") or legacy_kv.get("rep", "")
+
+    ordered: dict[str, str] = {}
+    if eff_pipeline:
+        ordered["pipeline"] = eff_pipeline
+    if eff_library:
+        ordered["library"] = eff_library
+    if eff_assay:
+        ordered["assay"] = eff_assay
+    if eff_condition:
+        ordered["condition"] = eff_condition
+
+    if channel_bin_c:
+        is_sortseq = eff_pipeline.lower() == "sortseq" or eff_assay.lower() == "sortseq"
+        ordered["bin" if is_sortseq else "channel"] = channel_bin_c
+    if channel_c and "channel" not in ordered:
+        ordered["channel"] = channel_c
+    if bin_c and "bin" not in ordered:
+        ordered["bin"] = bin_c
+    if timepoint_c and "timepoint" not in ordered:
+        ordered["timepoint"] = timepoint_c
+
+    if eff_rep:
+        ordered["rep"] = eff_rep
+
+    # Merge any remaining keys from legacy_kv then extra_kv (extra_notes can override or extend)
+    for k, v in legacy_kv.items():
+        if k not in ordered:
+            ordered[k] = v
+    for k, v in extra_kv.items():
+        ordered[k] = v
+
+    parts = [f"{k}={v}" for k, v in ordered.items()]
+    for tok in legacy_bare + extra_bare:
+        if tok not in parts:
+            parts.append(tok)
+    return "; ".join(parts)
+
 
 def reverse_complement(seq: str) -> str:
     """Return reverse complement of a DNA index string."""
@@ -58,6 +210,12 @@ class SampleSheetRow:
     override_cycles: str = ""
     sample_project: str = ""
     pipeline_notes: str = ""
+    assay: str = ""
+    library: str = ""
+    condition: str = ""
+    channel_bin: str = ""
+    rep: str = ""
+    extra_notes: str = ""
     requested_reads_m: float | None = None
     pool_pct: float | None = None
     i7_index_id: str = ""
@@ -202,6 +360,18 @@ def parse_sample_sheet(
     lane_col = _find_col(header_norm, ["lane"])
     proj_col = _find_col(header_norm, ["sample_project", "custom_sample_project", "project", "owner"])
     notes_col = _find_col(header_norm, ["pipeline_notes", "custom_pipeline_notes"])
+    assay_col = _find_col(header_norm, ["assay", "custom_assay"])
+    pipeline_col = _find_col(header_norm, ["pipeline", "custom_pipeline"])
+    library_col = _find_col(header_norm, ["library", "custom_library"])
+    condition_col = _find_col(header_norm, ["condition", "custom_condition"])
+    channel_bin_col = _find_col(
+        header_norm, ["channel_bin", "channel_or_bin", "channel/bin", "custom_channel_bin"]
+    )
+    channel_col = _find_col(header_norm, ["channel", "custom_channel"])
+    bin_col = _find_col(header_norm, ["bin", "custom_bin"])
+    timepoint_col = _find_col(header_norm, ["timepoint", "custom_timepoint"])
+    rep_col = _find_col(header_norm, ["rep", "replicate", "custom_rep"])
+    extra_notes_col = _find_col(header_norm, ["extra_notes", "custom_extra_notes"])
     req_col = _find_col(
         header_norm,
         [
@@ -304,6 +474,39 @@ def parse_sample_sheet(
         if clean_id != raw_id:
             renames.append({"row": str(row_num), "raw_sample_id": raw_id, "sample_id": clean_id})
 
+        assay_val = _cell(row, assay_col)
+        pipeline_val = _cell(row, pipeline_col)
+        library_val = _cell(row, library_col)
+        condition_val = _cell(row, condition_col)
+        channel_bin_val = _cell(row, channel_bin_col)
+        channel_val = _cell(row, channel_col)
+        bin_val = _cell(row, bin_col)
+        timepoint_val = _cell(row, timepoint_col)
+        rep_val = _cell(row, rep_col)
+        extra_notes_val = _cell(row, extra_notes_col)
+        legacy_notes_val = _cell(row, notes_col)
+
+        eff_channel_bin = channel_bin_val or channel_val or bin_val or timepoint_val
+        eff_library = library_val or (
+            proj
+            if any([assay_val, pipeline_val, condition_val, eff_channel_bin, rep_val])
+            else ""
+        )
+        composed_notes = compose_pipeline_notes(
+            assay=assay_val,
+            pipeline=pipeline_val,
+            library=library_val,
+            sample_project=proj,
+            condition=condition_val,
+            channel_bin=channel_bin_val,
+            channel=channel_val,
+            bin_val=bin_val,
+            timepoint=timepoint_val,
+            rep=rep_val,
+            extra_notes=extra_notes_val,
+            legacy_pipeline_notes=legacy_notes_val,
+        )
+
         samples.append(
             SampleSheetRow(
                 sample_id=clean_id,
@@ -313,7 +516,13 @@ def parse_sample_sheet(
                 lane=_cell(row, lane_col),
                 override_cycles=_cell(row, override_col),
                 sample_project=proj,
-                pipeline_notes=_cell(row, notes_col),
+                pipeline_notes=composed_notes,
+                assay=assay_val,
+                library=eff_library,
+                condition=condition_val,
+                channel_bin=eff_channel_bin,
+                rep=rep_val,
+                extra_notes=extra_notes_val,
                 requested_reads_m=_parse_float(_cell(row, req_col)),
                 pool_pct=_parse_float(_cell(row, pct_col)),
                 i7_index_id=_cell(row, i7_id_col),
@@ -514,10 +723,18 @@ def validate_and_prepare_sheet(
             "reverse-complements Index2 — run `bclconvert probe` (1-tile test) to confirm legacy sheet Index2 orientation."
         )
 
+    # 6. Validate structured Assay dropdown values when supplied
+    for s in samples:
+        if s.assay and s.assay.strip().lower() not in ASSAY_TO_PIPELINE:
+            warnings.append(
+                f"Sample '{s.sample_id}': unrecognized Assay '{s.assay}' "
+                f"(expected one of: {', '.join(VALID_ASSAYS)})."
+            )
+
     n_with_notes = sum(1 for s in samples if s.pipeline_notes)
     if samples and n_with_notes == 0:
         warnings.append(
-            "No rows have `pipeline_notes` populated yet (optional for bcl-convert, recommended for zero-touch seqtoscore handoff)."
+            "No rows have `Assay`/`pipeline_notes` populated yet (optional for bcl-convert, recommended for zero-touch seqtoscore handoff)."
         )
 
     return ValidationReport(
@@ -584,6 +801,10 @@ def render_bclconvert_samplesheet(
     has_lanes = any(s.lane for s in parsed.samples)
     has_i2 = any(s.index2 for s in parsed.samples)
     has_proj = any(s.sample_project for s in parsed.samples)
+    has_structured = any(
+        s.assay or s.library or s.condition or s.channel_bin or s.rep or s.extra_notes
+        for s in parsed.samples
+    )
 
     cols: list[str] = []
     if has_lanes:
@@ -597,6 +818,17 @@ def render_bclconvert_samplesheet(
     if has_proj:
         cols.append("Sample_Project")
     if include_custom_columns:
+        if has_structured:
+            cols.extend(
+                [
+                    "custom_assay",
+                    "custom_library",
+                    "custom_condition",
+                    "custom_channel_bin",
+                    "custom_rep",
+                    "custom_extra_notes",
+                ]
+            )
         cols.extend(
             [
                 "custom_pipeline_notes",
@@ -620,6 +852,17 @@ def render_bclconvert_samplesheet(
         if has_proj:
             row_out.append(sanitize_sample_id(s.sample_project) if s.sample_project else "")
         if include_custom_columns:
+            if has_structured:
+                row_out.extend(
+                    [
+                        _clean_custom_value(s.assay),
+                        _clean_custom_value(s.library),
+                        _clean_custom_value(s.condition),
+                        _clean_custom_value(s.channel_bin),
+                        _clean_custom_value(s.rep),
+                        _clean_custom_value(s.extra_notes),
+                    ]
+                )
             row_out.extend(
                 [
                     _clean_custom_value(s.pipeline_notes),

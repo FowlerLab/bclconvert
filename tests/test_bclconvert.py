@@ -569,3 +569,145 @@ def test_ingest_sha256_verification_and_guarded_cleanup(tmp_path: Path, monkeypa
     updated_manifest = json.loads((dst_run / "ingest_manifest.json").read_text(encoding="utf-8"))
     assert updated_manifest["source_cleaned_at"] is not None
 
+
+def test_split_seqtoscore_columns_and_roundtrip(tmp_path: Path) -> None:
+    """Verify split Assay/Library/Condition/Channel_Bin/Rep/Extra_Notes parsing, rendering, and round-trip."""
+    bcl = _make_mock_bcl_dir(tmp_path, i7_cycles=9, i5_cycles=8, i5_rc="Y")
+    meta = inspect_bcl_dir(bcl)
+
+    csv_path = tmp_path / "split_template.csv"
+    rows = [
+        [
+            "Sample_ID",
+            "Index",
+            "Index2",
+            "Sample_Project",
+            "Assay",
+            "Library",
+            "Condition",
+            "Channel_Bin",
+            "Rep",
+            "Extra_Notes",
+            "Requested_Reads_M",
+        ],
+        # LABEL-seq: Library left blank -> falls back to Sample_Project; Extra_Notes carries reseq_of
+        [
+            "EGFR_SB1_HSP90i_Flag_1_reseq_20261125",
+            "CAGGATAA",
+            "GAGTCTGT",
+            "EGFR_SB1",
+            "labelseq_abundance",
+            "",
+            "HSP90i",
+            "Flag",
+            "1",
+            "reseq_of=20261125",
+            "50",
+        ],
+        # Sort-seq: Channel_Bin -> bin=Q1
+        [
+            "F8_MAVE2_anti-A2_Q1_Rep1",
+            "ATGAGTAC",
+            "TTAACAAC",
+            "F8_MAVE2",
+            "sortseq",
+            "F8_MAVE2",
+            "anti-A2",
+            "Q1",
+            "1",
+            "",
+            "50",
+        ],
+        # Growth: Channel_Bin -> channel=TP4
+        [
+            "RET_SB2_DMSO_TP4_Rep1",
+            "GACTTCGTA",
+            "TAGTTAGC",
+            "RET_SB2",
+            "growth",
+            "RET_SB2",
+            "DMSO",
+            "TP4",
+            "1",
+            "",
+            "45",
+        ],
+        # Barcode QC: blank Condition/Channel_Bin/Rep, stage in Extra_Notes
+        [
+            "ETV6_Act_prePacBio_QC",
+            "TGCATAGC",
+            "CCTGAAGA",
+            "ETV6_Act",
+            "barcode_qc",
+            "ETV6_Act",
+            "",
+            "",
+            "",
+            "stage=pre_pacbio_qc",
+            "10",
+        ],
+    ]
+    with csv_path.open("w", encoding="utf-8", newline="") as fh:
+        csv.writer(fh).writerows(rows)
+
+    parsed = parse_sample_sheet(csv_path)
+    assert len(parsed.samples) == 4
+    by_id = {s.sample_id: s for s in parsed.samples}
+
+    assert (
+        by_id["EGFR_SB1_HSP90i_Flag_1_reseq_20261125"].pipeline_notes
+        == "pipeline=labelseq; library=EGFR_SB1; assay=labelseq_abundance; condition=HSP90i; channel=Flag; rep=1; reseq_of=20261125"
+    )
+    assert by_id["EGFR_SB1_HSP90i_Flag_1_reseq_20261125"].library == "EGFR_SB1"
+    assert (
+        by_id["F8_MAVE2_anti-A2_Q1_Rep1"].pipeline_notes
+        == "pipeline=sortseq; library=F8_MAVE2; assay=sortseq; condition=anti-A2; bin=Q1; rep=1"
+    )
+    assert (
+        by_id["RET_SB2_DMSO_TP4_Rep1"].pipeline_notes
+        == "pipeline=growth; library=RET_SB2; assay=growth; condition=DMSO; channel=TP4; rep=1"
+    )
+    assert (
+        by_id["ETV6_Act_prePacBio_QC"].pipeline_notes
+        == "pipeline=barcode_qc; library=ETV6_Act; assay=barcode_qc; stage=pre_pacbio_qc"
+    )
+
+    report = validate_and_prepare_sheet(parsed, bcl_meta=meta)
+    assert report.ok is True
+    assert report.n_with_pipeline_notes == 4
+    assert not any("unrecognized assay" in w.lower() for w in report.warnings)
+
+    v2_text = render_bclconvert_samplesheet(parsed, report, bcl_meta=meta)
+    data_block = v2_text.split("[BCLConvert_Data]")[1]
+    for col in (
+        "custom_assay",
+        "custom_library",
+        "custom_condition",
+        "custom_channel_bin",
+        "custom_rep",
+        "custom_extra_notes",
+        "custom_pipeline_notes",
+    ):
+        assert col in data_block
+
+    # Round-trip the rendered v2 SampleSheet.csv and confirm identical pipeline_notes (no duplicate keys)
+    v2_path = tmp_path / "SampleSheet_v2.csv"
+    v2_path.write_text(v2_text, encoding="utf-8")
+    reparsed = parse_sample_sheet(v2_path)
+    assert reparsed.source_format == "bclconvert_v2"
+    for orig, rt in zip(parsed.samples, reparsed.samples):
+        assert rt.pipeline_notes == orig.pipeline_notes
+        assert rt.assay == orig.assay
+        assert rt.extra_notes == orig.extra_notes
+
+    # Unrecognized Assay triggers a non-blocking warning
+    bad_csv = tmp_path / "bad_assay.csv"
+    with bad_csv.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Sample_ID", "Index", "Index2", "Assay", "Library"])
+        w.writerow(["S_bad", "CAGGATAA", "GAGTCTGT", "mystery_assay", "LIB1"])
+    rep_bad = validate_and_prepare_sheet(parse_sample_sheet(bad_csv))
+    assert rep_bad.ok is True
+    assert any("unrecognized assay" in w.lower() for w in rep_bad.warnings)
+
+
