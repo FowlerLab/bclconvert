@@ -21,7 +21,7 @@ When preparing a new Illumina sequencing pool in **Fowler Lab LABELseq NGS Sampl
      - Deeper re-sequencing of the same tubes: `reseq_of=YYYYMMDD` (pools counts with the earlier run)
      - Independent repeat of an earlier run: `repeat_of=YYYYMMDD` (kept as a separate replicate)
      - Pre-PacBio barcode QC stage: `stage=pre_pacbio_qc`
-     - Any custom/override flag (e.g., `merge_mode=sum`, `timepoint=TP4`)
+     - Any custom/override flag (e.g., `merge_mode=sum`, `merge_mode=separate_rep`)
    - *(Legacy tabs that still use a single `pipeline_notes` column remain 100% supported.)*
 4. **Mixed index lengths (e.g., 9-bp RYC + 8-bp LABEL-seq) work automatically:**
    - Just enter each sample's exact index sequence in `Index` and `Index2`. `bclconvert convert-sheet --bcl-dir <bcl_dir>` reads the physical cycles from `RunInfo.xml` and generates exact per-sample `OverrideCycles` for `bcl-convert/4.4.6`.

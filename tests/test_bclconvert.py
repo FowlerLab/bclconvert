@@ -704,10 +704,15 @@ def test_split_seqtoscore_columns_and_roundtrip(tmp_path: Path) -> None:
     bad_csv = tmp_path / "bad_assay.csv"
     with bad_csv.open("w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["Sample_ID", "Index", "Index2", "Assay", "Library"])
-        w.writerow(["S_bad", "CAGGATAA", "GAGTCTGT", "mystery_assay", "LIB1"])
-    rep_bad = validate_and_prepare_sheet(parse_sample_sheet(bad_csv))
+        w.writerow(["Sample_ID", "Index", "Index2", "Assay", "Library", "Condition", "Extra_Notes"])
+        w.writerow(["S_bad", "CAGGATAA", "GAGTCTGT", "mystery_assay", "LIB1", 'DMSO, "10uM"', 'note="a, b"'])
+    parsed_bad = parse_sample_sheet(bad_csv)
+    rep_bad = validate_and_prepare_sheet(parsed_bad)
     assert rep_bad.ok is True
     assert any("unrecognized assay" in w.lower() for w in rep_bad.warnings)
+    # Rendered SampleSheet.csv must never contain double quotes or embedded commas in custom_* cells
+    v2_bad = render_bclconvert_samplesheet(parsed_bad, rep_bad)
+    assert '"' not in v2_bad
+    assert "DMSO 10uM" in v2_bad
 
 

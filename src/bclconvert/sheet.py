@@ -184,8 +184,11 @@ def sanitize_sample_id(raw: str) -> str:
 
 
 def _clean_custom_value(val: str) -> str:
-    """Strip newlines/tabs so custom_* CSV values remain single-line and clean."""
-    return re.sub(r"[\r\n\t]+", " ", (val or "").strip())
+    """Keep custom_* CSV values single-line and free of quotes/commas for strict bcl-convert parsing."""
+    s = re.sub(r"[\r\n\t]+", " ", (val or "").strip())
+    s = s.replace('"', "")
+    s = re.sub(r"\s*,\s*", " ", s)
+    return re.sub(r" {2,}", " ", s).strip()
 
 
 def _parse_float(val: str) -> float | None:
