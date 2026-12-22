@@ -4,7 +4,7 @@ This file provides practical instructions for AI agents (Antigravity, Claude Cod
 
 ## 1. What This Repo Does
 
-`bclconvert` is the upstream Tier-0 sibling of [`subassembly_lite`](https://github.com/FowlerLab/subassembly_lite) and [`seqtoscore`](https://github.com/FowlerLab/seqtoscore). It converts raw Illumina BCL run folders stored in `/net/fowler/vol1/shared/raw_data/illumina/<run_id>/` and Fowler Lab Google Sheets pooling tables into validated, immutable demultiplexed FASTQs (`<run_id>/demux/`), self-contained QC reports (`demux_qc_report.html` + Slack-previewable `demux_qc_summary.pdf`), the cluster Illumina primary record (`raw_data/illumina/runs.tsv` + `runs.html`), and `#ngs_sequencing` Slack announcements.
+`bclconvert` is the upstream Tier-0 sibling of [`subassembly_lite`](https://github.com/FowlerLab/subassembly_lite), [`seqtoscore`](https://github.com/FowlerLab/seqtoscore), [`dms_basic_analysis`](https://github.com/FowlerLab/dms_basic_analysis), and [`fowler-dashboard`](https://github.com/FowlerLab/fowler-dashboard). It converts raw Illumina BCL run folders stored in `/net/fowler/vol1/shared/raw_data/illumina/<run_id>/` and Fowler Lab Google Sheets pooling tables into validated, immutable demultiplexed FASTQs (`<run_id>/demux/`), self-contained QC reports (`demux_qc_report.html` + Slack-previewable `demux_qc_summary.pdf`), the cluster Illumina primary record (`raw_data/illumina/runs.tsv` + `runs.html`), and `#ngs_sequencing` Slack announcements.
 
 - **Core Python + cluster `bcl-convert/4.4.6`:** Zero Conda, R, or Docker. Python tooling runs cleanly inside `uv`; actual demultiplexing invokes the UW GS cluster's `module load bcl-convert/4.4.6` binary on SGE compute nodes.
 
@@ -79,7 +79,7 @@ uv run bclconvert cleanup-source /net/fowler/vol1/shared/raw_data/illumina/26121
 
 ## 4. Strict UW GS Cluster Safety & Compute Rules
 
-- **Allowed write targets only:** Never write, modify, move, or delete files outside `$HOME` (`~`) or `/net/fowler/vol1/shared/raw_data/illumina/<target_run>/demux*` and `/net/fowler/vol1/shared/raw_data/illumina/{runs.tsv,runs.html}` (unless explicitly approved by the user in the session). Note that PacBio BC LUTs from `subassembly_lite` and scored experiments from `seqtoscore` live under `/net/fowler/vol1/shared/pipeline_outputs/` (`SUBASSEMBLY/<run_id>/`, `LABELSEQ/`, `SORTSEQ/`, `GROWTH/`, `LibraryBuild/`), never in `raw_data/`.
+- **Allowed write targets only:** Never write, modify, move, or delete files outside `$HOME` (`~`) or `/net/fowler/vol1/shared/raw_data/illumina/<target_run>/demux*` and `/net/fowler/vol1/shared/raw_data/illumina/{runs.tsv,runs.html}` (unless explicitly approved by the user in the session). Note that PacBio BC LUTs from `subassembly_lite`, scored experiments from `seqtoscore`, and published multi-tile datasets from `dms_basic_analysis` live under `/net/fowler/vol1/shared/pipeline_outputs/` (`SUBASSEMBLY/<run_id>/`, `LABELSEQ/`, `SORTSEQ/`, `GROWTH/`, `LibraryBuild/`, `ASSEMBLED_DATASETS/<GENE>/`), never in `raw_data/`.
 - **Mandatory Pre-Write Confirmation Gate for `raw_data/`:** Before writing **anything** inside `/net/fowler/vol1/shared/raw_data/` — whether staging raw BCLs via `bclconvert ingest` / `ingest-sge` OR launching demultiplexing into `<run>/demux/` — the agent **MUST** inspect the target directory first (`ls -la`) and prompt the user with a concise confirmation showing:
   1. Exact **source path** (instrument drop dir or BCL dir)
   2. Exact **destination path** to be written inside `raw_data/illumina/`

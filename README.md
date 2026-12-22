@@ -1,6 +1,6 @@
 # bclconvert
 
-Fowler Lab raw Illumina BCL → validated demultiplexed FASTQ workflow powered by **`bcl-convert/4.4.6`** — built as the upstream Tier-0 sibling to [`FowlerLab/subassembly_lite`](https://github.com/FowlerLab/subassembly_lite) and [`FowlerLab/seqtoscore`](https://github.com/FowlerLab/seqtoscore).
+Fowler Lab raw Illumina BCL → validated demultiplexed FASTQ workflow powered by **`bcl-convert/4.4.6`** — built as the upstream Tier-0 sibling to [`FowlerLab/subassembly_lite`](https://github.com/FowlerLab/subassembly_lite), [`FowlerLab/seqtoscore`](https://github.com/FowlerLab/seqtoscore), [`FowlerLab/dms_basic_analysis`](https://github.com/FowlerLab/dms_basic_analysis), and [`FowlerLab/fowler-dashboard`](https://github.com/FowlerLab/fowler-dashboard).
 
 - **Verified instrument ingest (`bclconvert ingest` / `cleanup-source`):** Copies runs from instrument drop folders (e.g., `/net/fowler/vol1/instrument/nextseq/3rdfl_phoenix2000/`) into `/net/fowler/vol1/shared/raw_data/illumina/<run_id>/` via SGE (`00_ingest.sge`), checks `RTAComplete.txt` & `CopyComplete.txt`, independently SHA-256 verifies every file (`ingest_manifest.json`), and guards instrument-drop cleanup behind both hash verification and `verify --strict` + user confirmation.
 - **Messy lab Google Sheets → strict `bcl-convert` v2:** Automatically cleans `template_bclconvert` and legacy Fowler Lab pooling tabs (top calculator headers, `index1`, duplicate `Index_Plate_Well`, spaces in `Sample_ID`, lowercase indices, `#DIV/0!`, PhiX rows) and carries `custom_pipeline_notes` straight into `[BCLConvert_Data]` for zero-touch `seqtoscore` ingestion.
@@ -40,7 +40,7 @@ uv run bclconvert notify-slack /path/to/staged_demux \
 
 ## Shared Cluster Layout
 
-Across the three Fowler Lab pipelines, `/net/fowler/vol1/shared/raw_data/` stores immutable raw instrument runs (plus verified Illumina `demux/` outputs), while all derived PacBio BC LUTs and variant-scoring runs live under `/net/fowler/vol1/shared/pipeline_outputs/` (`SUBASSEMBLY/<run_id>/`, `LABELSEQ/`, `SORTSEQ/`, `GROWTH/`, `LibraryBuild/`):
+Across the four Fowler Lab pipelines, `/net/fowler/vol1/shared/raw_data/` stores immutable raw instrument runs (plus verified Illumina `demux/` outputs), while all derived PacBio BC LUTs, variant-scoring runs, and assembled multi-tile datasets live under `/net/fowler/vol1/shared/pipeline_outputs/` (`SUBASSEMBLY/<run_id>/`, `LABELSEQ/`, `SORTSEQ/`, `GROWTH/`, `LibraryBuild/`, and `ASSEMBLED_DATASETS/<GENE>/`):
 
 ```text
 /net/fowler/vol1/shared/raw_data/illumina/
