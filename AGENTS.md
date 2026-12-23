@@ -98,8 +98,8 @@ uv run bclconvert cleanup-source /net/fowler/vol1/shared/raw_data/illumina/26121
 2. **Fetch Google Sheet tab (read-only):** Export the specified tab from **Fowler Lab LABELseq NGS Sample Sheets** (`14EG_tpbGDmHR-IVqL8UzU29CKG7_qtu1z-jdrgkyqF8`) to a local/scratch CSV snapshot.
 3. **Convert & statically validate:** Run `bclconvert convert-sheet` against `--bcl-dir`. Review all `Sample_ID` renames, mixed-length `OverrideCycles`, Hamming/dark-cycle warnings, and `pipeline_notes` coverage.
 4. **Concise interview (only for genuine ambiguities):**
-   - Confirm sanitized `Sample_ID` renames (spaces → `_`).
-   - If `pipeline_notes` is blank, offer to populate `custom_pipeline_notes` tags now so downstream `seqtoscore` runs zero-touch.
+   - Confirm sanitized `Sample_ID` renames (spaces → `_`) and canonical naming: `Sample_Project` grouped by tile/library (`EGFR_SB1`, `EGFR_SB2`, `ETV6` — never per-sample IDs), canonical `Library` (`<GENE>_<TILE>` or `<GENE>` without PacBio `bc####_` prefixes or `_abu`/`_act` suffixes), and standardized `Condition` labels (**`Untreated`** for unperturbed baseline, **`DMSO`** for vehicle control, `HSP90i`, `SerumStarve`, etc.).
+   - If `pipeline_notes` / split metadata columns are blank, offer to populate them now so downstream `seqtoscore` runs zero-touch.
    - Confirm handling of any collision warnings or missing `Index2`.
 5. **Empirical 1-tile probe (strongly recommended on NextSeq 2000 & mixed-index runs):** Submit `00_probe.sge` (or run `bclconvert probe` on a compute node). Inspect `probe_result.json`:
    - If `status == "FAIL_ORIENTATION_FLIP"`, show the exact `Top_Unknown_Barcodes.csv` evidence to the user, confirm flipping `--revcomp-index2` (or `--revcomp-i5-project <grp>`), regenerate `SampleSheet.csv`, and re-probe until `PASS`.
